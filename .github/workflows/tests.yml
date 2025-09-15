@@ -1,0 +1,141 @@
+name: Tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: [3.8, 3.9, "3.10", "3.11"]
+
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ matrix.python-version }}
+    
+    - name: Cache pip packages
+      uses: actions/cache@v3
+      with:
+        path: ~/.cache/pip
+        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-pip-
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
+        pip install -r requirements.txt
+        pip install -e .
+    
+    - name: Lint with flake8
+      run: |
+        # Stop the build if there are Python syntax errors or undefined names
+        flake8 src/ --count --select=E9,F63,F7,F82 --show-source --statistics
+        # Exit-zero treats all errors as warnings
+        flake8 src/ --count --exit-zero --max-complexity=10 --max-line-length=88 --statistics
+    
+    - name: Format check with black
+      run: |
+        black --check src/ tests/
+    
+    - name: Import sort check with isort
+      run: |
+        isort --check-only src/ tests/
+    
+    - name: Test with pytest (unit tests only)
+      run: |
+        python -m pytest tests/ -v --tb=short -x
+      env:
+        PYTHONPATH: ./src
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: 3.9
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install flake8 black isort
+    
+    - name: Lint with flake8
+      run: |
+        flake8 src/ tests/ examples/ --max-line-length=88
+    
+    - name: Check formatting with black
+      run: |
+        black --check src/ tests/ examples/
+    
+    - name: Check import sorting with isort
+      run: |
+        isort --check-only src/ tests/ examples/
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: 3.9
+    
+    - name: Install bandit
+      run: |
+        python -m pip install bandit[toml]
+    
+    - name: Run bandit security check
+      run: |
+        bandit -r src/ -f json -o bandit-report.json || true
+        bandit -r src/ --exit-zero-on-skip
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: 3.9
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install -e .
+    
+    - name: Check that all modules can be imported
+      run: |
+        python -c "import hotel_assistant; print('✅ Package imports successfully')"
+        python -c "from hotel_assistant import HotelAssistantTester; print('✅ Main class imports successfully')"
+        python -c "from hotel_assistant.utils import ModelConfig; print('✅ Utils import successfully')"
+    
+    - name: Validate example scripts
+      run: |
+        python -m py_compile examples/run_tests.py
+        python -m py_compile examples/interactive_demo.py
+        python -m py_compile examples/benchmark.py
+        echo "✅ All example scripts compile successfully"
+    
+    - name: Check documentation links
+      run: |
+        # Simple check that documentation files exist and are not empty
+        test -s README.md && echo "✅ README.md exists and is not empty"
+        test -s docs/api_reference.md && echo "✅ API reference exists"
+        test -s docs/usage_guide.md && echo "✅ Usage guide exists"
+        test -s CONTRIBUTING.md && echo "✅ Contributing guide exists"
